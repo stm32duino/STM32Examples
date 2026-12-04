@@ -20,20 +20,17 @@
 uint32_t channel;
 volatile uint32_t FrequencyMeasured, LastCapture = 0, CurrentCapture;
 uint32_t input_freq = 0;
+uint64_t capturePeriod;
 volatile uint32_t rolloverCompareCount = 0;
 HardwareTimer *MyTim;
 
 void InputCapture_IT_callback(void)
 {
   CurrentCapture = MyTim->getCaptureCompare(channel);
-  /* frequency computation */
-  if (CurrentCapture > LastCapture) {
-    FrequencyMeasured = input_freq / (CurrentCapture - LastCapture);
-  }
-  else if (CurrentCapture <= LastCapture) {
-    /* 0x1000 is max overflow value */
-    FrequencyMeasured = input_freq / (0x10000 + CurrentCapture - LastCapture);
-  }
+  const uint64_t ticks = CurrentCapture > LastCapture ?
+                         uint64_t(CurrentCapture) - LastCapture :
+                         capturePeriod + CurrentCapture - LastCapture;
+  FrequencyMeasured = input_freq / ticks;
   LastCapture = CurrentCapture;
   rolloverCompareCount = 0;
 }
@@ -66,15 +63,21 @@ void setup()
   // Configure rising edge detection to measure frequency
   MyTim->setMode(channel, TIMER_INPUT_CAPTURE_RISING, pin);
 
-  // With a PrescalerFactor = 1, the minimum frequency value to measure is : TIM counter clock / CCR MAX
-  //  = (SystemCoreClock) / 65535
-  // Example on Nucleo_L476RG with systemClock at 80MHz, the minimum frequency is around 1,2 khz
-  // To reduce minimum frequency, it is possible to increase prescaler. But this is at a cost of precision.
+  // At prescale factor 1, the minimum measurable frequency is the timer
+  // clock divided by its full period. A larger prescale factor lowers that
+  // frequency at the cost of precision.
   // The maximum frequency depends on processing of the interruption and thus depend on board used
   // Example on Nucleo_L476RG with systemClock at 80MHz the interruption processing is around 4,5 microseconds and thus Max frequency is around 220kHz
   uint32_t PrescalerFactor = 1;
   MyTim->setPrescaleFactor(PrescalerFactor);
-  MyTim->setOverflow(0x10000); // Max Period value to have the largest possible time to detect rising edge and avoid timer rollover
+  uint64_t maxPeriod = 0x10000;
+#if defined(IS_TIM_32B_COUNTER_INSTANCE)
+  if (sizeof(MyTim->getOverflow()) == sizeof(uint64_t) && IS_TIM_32B_COUNTER_INSTANCE(Instance)) {
+    maxPeriod = uint64_t{1} << 32;
+  }
+#endif
+  MyTim->setOverflow(maxPeriod);
+  capturePeriod = MyTim->getOverflow();
   MyTim->attachInterrupt(channel, InputCapture_IT_callback);
   MyTim->attachInterrupt(Rollover_IT_callback);
   MyTim->resume();
