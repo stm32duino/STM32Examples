@@ -18,6 +18,17 @@
 */
 
 #include "stm32yyxx_ll_adc.h"
+#if __has_include("stm32_icache.h")
+#include "stm32_icache.h"
+#define HAS_ICACHE_API
+#endif
+
+#if defined(USE_HALV2_DRIVER)
+/* HAL v2 LL ADC helpers have no '__' prefix and LL_ADC_CALC_TEMPERATURE is an inline function */
+#define __LL_ADC_CALC_VREFANALOG_VOLTAGE LL_ADC_CALC_VREFANALOG_VOLTAGE
+#define __LL_ADC_CALC_TEMPERATURE LL_ADC_CALC_TEMPERATURE
+#define __LL_ADC_CALC_DATA_TO_VOLTAGE LL_ADC_CALC_DATA_TO_VOLTAGE
+#endif
 
 /* Values available in datasheet */
 #if defined(STM32C0xx)
@@ -112,7 +123,10 @@ static int32_t readVoltage(int32_t VRef, uint32_t pin) {
 
 // The loop routine runs over and over again forever:
 void loop() {
-#if defined(ICACHE) && defined(HAL_ICACHE_MODULE_ENABLED) && !defined(HAL_ICACHE_MODULE_DISABLED)
+#if defined(HAS_ICACHE_API)
+  /* Disable instruction cache prior to reading the calibration values in internal memory */
+  bool icache_enabled = icache_disable();
+#elif defined(ICACHE) && defined(HAL_ICACHE_MODULE_ENABLED) && !defined(HAL_ICACHE_MODULE_DISABLED)
   bool icache_enabled = false;
   if (HAL_ICACHE_IsEnabled() == 1) {
     icache_enabled = true;
@@ -139,7 +153,9 @@ void loop() {
 #endif
   Serial.printf("\tA0(mv)= %i\n", readVoltage(VRef, A0));
   delay(200);
-#if defined(ICACHE) && defined(HAL_ICACHE_MODULE_ENABLED) && !defined(HAL_ICACHE_MODULE_DISABLED)
+#if defined(HAS_ICACHE_API)
+  icache_restore(icache_enabled);
+#elif defined(ICACHE) && defined(HAL_ICACHE_MODULE_ENABLED) && !defined(HAL_ICACHE_MODULE_DISABLED)
   if (icache_enabled) {
     /* Re-enable instruction cache */
     if (HAL_ICACHE_Enable() != HAL_OK) {
