@@ -69,16 +69,20 @@ void Rollover_IT_callback(void)
 void TIMINPUT_Capture_Falling_IT_callback(void)
 {
   /* prepare DutyCycle computation */
-  CurrentCapture = MyTim->getCaptureCompare(channelFalling);
+  uint32_t FallingCapture = MyTim->getCaptureCompare(channelFalling);
+  /* Read the rising edge capture register instead of LastPeriodCapture:
+     both capture flags can be pending in the same interrupt and the falling
+     channel callback may then run before the rising channel one. */
+  uint32_t RisingCapture = MyTim->getCaptureCompare(channelRising);
 
-  if (CurrentCapture > LastPeriodCapture)
+  if (FallingCapture > RisingCapture)
   {
-    HighStateMeasured = CurrentCapture - LastPeriodCapture;
+    HighStateMeasured = FallingCapture - RisingCapture;
   }
-  else if (CurrentCapture <= LastPeriodCapture)
+  else
   {
-    /* 0x1000 is max overflow value */
-    HighStateMeasured = 0x10000 + CurrentCapture - LastPeriodCapture;
+    /* 0x10000 is max overflow value */
+    HighStateMeasured = 0x10000 + FallingCapture - RisingCapture;
   }
 }
 
